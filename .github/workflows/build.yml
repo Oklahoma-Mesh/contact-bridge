@@ -1,0 +1,37 @@
+# CI for the bridge image. The tests run as part of the image build.
+#  - Pull requests: build only, nothing pushed.
+#  - Push to main: build and push ghcr.io/<owner>/<repo>:main-<sha7>-<UTC ts>. The cluster follows the newest tag.
+name: build
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build --pull -t bridge:ci .
+
+      - name: Push image (main only)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          TAG="${GITHUB_REF_NAME}-${GITHUB_SHA::7}-$(date -u +%Y%m%d%H%M%S)"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag bridge:ci "$IMAGE:$TAG"
+          docker push "$IMAGE:$TAG"
+          docker logout ghcr.io
+          echo "pushed $IMAGE:$TAG"
